@@ -25,6 +25,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
+from app.models.enums import UserRole
+from app.services.auth_service import AuthService
 from main import app
 
 API = "/api/v1"
@@ -64,6 +66,10 @@ def client(db_engine):
 
 
 def register_user(client, email, password, full_name, role):
+    if role == "admin":  # admins can't self-register, so create them directly
+        db = next(app.dependency_overrides[get_db]())
+        user = AuthService(db).register(email, password, full_name, UserRole.ADMIN)
+        return {"id": str(user.id), "email": user.email, "role": "admin"}
     r = client.post(
         f"{API}/auth/register",
         json={"email": email, "password": password, "full_name": full_name, "role": role},
@@ -135,6 +141,14 @@ def test_register_duplicate_email_fails(client):
         json={"email": "dupe@test.com", "password": "SomePass123", "full_name": "Second", "role": "umkm"},
     )
     assert r.status_code == 400
+
+
+def test_register_as_admin_is_blocked(client):
+    r = client.post(
+        f"{API}/auth/register",
+        json={"email": "hacker@test.com", "password": "SomePass123", "full_name": "X", "role": "admin"},
+    )
+    assert r.status_code == 422
 
 
 def test_login_success(client):
